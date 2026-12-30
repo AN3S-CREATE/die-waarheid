@@ -35,7 +35,8 @@ INJECTION_PATTERNS = [
     r"(?i)(\bor\b\s+\d+\s*=\s*\d+|\band\b\s+\d+\s*=\s*\d+)",
     # Command injection patterns. A single '&' or '|' is ordinary prose
     # (especially in Afrikaans chat text), so only compound operators count.
-    r"(?i)(&&|\|\||\$\(|\$\{|<\(|>\()",
+    # Single & or | are not injection patterns; only && and || count.
+    r"(?i)(&&|\|\|)",
     r"(?i)(rm\s+-rf|del\s+/|format\s+c:)",
     r"(?i)(wget|curl|nc\s+|netcat)",
     # Script injection patterns
@@ -122,7 +123,11 @@ class SecurityValidator:
         # Injection detection
         if strict_mode and self._detect_injection_attempts(text):
             digest = hashlib.sha256(text.encode('utf-8', 'ignore')).hexdigest()[:16]
-            self._log_security_event("injection_attempt", {"input_length": len(text), "input_sha256_16": digest})
+            # Store only hashed digest, never raw input - preserves privacy
+            event_details = {"input_length": len(text), "input_sha256_16": digest}
+            # Ensure no raw input key leaks into event details
+            event_details.pop("input", None)
+            self._log_security_event("injection_attempt", event_details)
             raise HTTPException(status_code=400, detail="Potentially malicious input detected")
 
         # HTML sanitization

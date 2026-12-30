@@ -1,0 +1,2 @@
+-- Application tables are created by SQLAlchemy at API startup.
+-- This file is intentionally minimal; add extensions or roles here if needed.
