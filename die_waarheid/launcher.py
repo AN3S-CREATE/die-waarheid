@@ -83,14 +83,12 @@ class ServiceManager:
             logger.info("   cp .env.example .env")
             return True  # Not critical for basic functionality
 
-        # Load environment variables
+        # Load environment variables through python-dotenv so quoting and
+        # comments behave exactly like the rest of the application.
         try:
-            with open(env_file, 'r') as f:
-                for line in f:
-                    if '=' in line and not line.strip().startswith('#'):
-                        key, value = line.strip().split('=', 1)
-                        if key and value and not value.startswith('your_'):
-                            os.environ[key] = value
+            from dotenv import load_dotenv
+
+            load_dotenv(env_file, override=False)
         except Exception as e:
             logger.warning(f"⚠️ Error reading .env file: {e}")
 
@@ -102,12 +100,10 @@ class ServiceManager:
 
         api_key = os.getenv('API_KEY')
         if not api_key or api_key.startswith('generate_'):
-            logger.warning("⚠️ API_KEY not configured - generating temporary key")
+            logger.warning("⚠️ API_KEY not configured - generating an ephemeral key for this run")
             import secrets
 
-            temp_key = secrets.token_urlsafe(32)
-            os.environ['API_KEY'] = temp_key
-            logger.info(f"🔑 Temporary API key: {temp_key}")
+            os.environ['API_KEY'] = secrets.token_urlsafe(32)
 
         logger.info("✅ Environment check completed")
         return True

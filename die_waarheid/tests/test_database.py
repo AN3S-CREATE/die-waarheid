@@ -204,6 +204,27 @@ class TestDatabaseManager:
         db.close()
         assert db.engine is not None
 
+    def test_query_cache_is_invalidated_on_write(self, db):
+        """A cached read must not hide a newly stored analysis result."""
+        base = {
+            'duration': 10.5,
+            'pitch_volatility': 45.2,
+            'silence_ratio': 0.3,
+            'intensity': {'mean': -20.0, 'max': -5.0, 'std': 8.5},
+            'mfcc_variance': 2.3,
+            'zero_crossing_rate': 0.15,
+            'spectral_centroid': 2500.0,
+            'stress_level': 52.1,
+            'stress_threshold_exceeded': True,
+            'high_cognitive_load': False,
+        }
+
+        assert db.store_analysis_result('CASE_CACHE', {**base, 'filename': 'first.wav'})
+        assert len(db.get_analysis_results('CASE_CACHE')) == 1  # populates the cache
+
+        assert db.store_analysis_result('CASE_CACHE', {**base, 'filename': 'second.wav'})
+        assert len(db.get_analysis_results('CASE_CACHE')) == 2  # must not return stale cache
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

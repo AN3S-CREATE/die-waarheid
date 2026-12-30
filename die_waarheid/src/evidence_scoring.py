@@ -211,7 +211,7 @@ class EvidenceScoringSystem:
             cross_reference_score = 50.0
 
         # 5. SOURCE RELIABILITY SCORE
-        if forensic_flags:
+        if forensic_flags is not None:
             flag_count = len(forensic_flags)
             if flag_count == 0:
                 source_reliability_score = 90.0

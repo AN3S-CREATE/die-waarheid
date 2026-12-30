@@ -222,7 +222,7 @@ export function AudioAnalysis() {
               <div className="space-y-3 text-sm">
                 <div>
                   <span className="font-semibold">Stress Level:</span> Indicates overall vocal stress. 
-                  High values may suggest emotional distress, deception, or anxiety.
+                  High values may suggest emotional distress, stress, or anxiety.
                 </div>
                 <div>
                   <span className="font-semibold">Pitch Volatility:</span> Measures voice pitch changes. 

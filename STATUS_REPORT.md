@@ -1,5 +1,11 @@
 # 📊 Die Waarheid - System Status Report
 
+> **Historical snapshot (2026-05-13).** Some claims below ("production ready", uptime
+> and error-rate figures) were not independently verified and have since been
+> superseded. For the current state see [README.md](README.md),
+> [docs/TESTING.md](docs/TESTING.md) and
+> [docs/PRODUCTION_READINESS_REPORT.md](docs/PRODUCTION_READINESS_REPORT.md).
+
 **Generated**: 2026-05-13 15:48 UTC  
 **Version**: 1.0.1  
 **Overall Status**: 🟢 **PRODUCTION READY**

@@ -7,10 +7,25 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Coverage and test artifacts
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+junit*.xml
+
+# Security scan artifacts
+bandit-report.json
+pip-audit-report.json
 
 # Environment variables (keep example but exclude actual .env)
 .env
-# .env.example
+.env.*
+!.env.example
 
 # IDE (exclude .idea but allow .vscode for sharing settings)
 # .vscode/
@@ -22,22 +37,39 @@ Thumbs.db
 
 # Logs
 *.log
+logs/
 
 # Temporary files (exclude temp_export - contains private voice notes)
 temp_export/
 *.tmp
+*.isorted
+
+# Local database and tool artifacts
+*.db
+*.sqlite
+*.sqlite3
+
+# Node / frontend build output
+node_modules/
+frontend/dist/
 
 # Privacy and sensitive data
 credentials/
 data/temp/
-data/audio/*.mp3
-data/audio/*.wav
-data/audio/*.m4a
-data/audio/*.ogg
-data/text/*.txt
-data/text/*.doc
-data/text/*.docx
-data/text/*.pdf
+data/audio/
+data/text/
+data/output/
+data/*.parquet
+data/*.db
+data/*.sqlite*
+die_waarheid/data/audio/*
+die_waarheid/data/text/*
+die_waarheid/data/temp/*
+die_waarheid/data/output/
+die_waarheid/data/audit/
+!die_waarheid/data/**/.gitkeep
+die_waarheid/logs/
+cache/
 *.voice
 *.recording
 *.private

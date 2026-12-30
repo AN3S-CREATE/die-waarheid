@@ -318,21 +318,42 @@ class TimeoutHandler:
             TimeoutError: If operation exceeds timeout
         """
         import signal
+        import threading
 
-        def timeout_handler(signum, frame):
-            raise TimeoutError(f"Operation exceeded {timeout_seconds}s timeout")
+        # SIGALRM only exists on POSIX and can only be armed from the main thread.
+        if hasattr(signal, "SIGALRM") and threading.current_thread() is threading.main_thread():
 
-        # Set signal handler
-        signal.signal(signal.SIGALRM, timeout_handler)
-        signal.alarm(int(timeout_seconds) + 1)
+            def timeout_handler(signum, frame):
+                raise TimeoutError(f"Operation exceeded {timeout_seconds}s timeout")
 
+            signal.signal(signal.SIGALRM, timeout_handler)
+            signal.alarm(int(timeout_seconds) + 1)
+
+            try:
+                result = func(*args, **kwargs)
+                signal.alarm(0)  # Cancel alarm
+                return result
+            except TimeoutError:
+                logger.error(f"Operation timed out after {timeout_seconds}s")
+                raise
+            finally:
+                signal.alarm(0)
+
+        # Portable fallback: the worker thread cannot be killed, but the caller
+        # stops waiting once the timeout expires.
+        from concurrent.futures import ThreadPoolExecutor
+        from concurrent.futures import TimeoutError as FutureTimeoutError
+
+        executor = ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(func, *args, **kwargs)
         try:
-            result = func(*args, **kwargs)
-            signal.alarm(0)  # Cancel alarm
-            return result
-        except TimeoutError:
+            return future.result(timeout=timeout_seconds)
+        except FutureTimeoutError:
+            future.cancel()
             logger.error(f"Operation timed out after {timeout_seconds}s")
-            raise
+            raise TimeoutError(f"Operation exceeded {timeout_seconds}s timeout")
+        finally:
+            executor.shutdown(wait=False)
 
 
 class ResilientExecutor:
@@ -390,9 +411,12 @@ class ResilientExecutor:
                 wrapped_func = lambda: func(*args, **kwargs)
 
             if use_retry:
+                # Bind the previous callable: closing over `wrapped_func`
+                # directly would make the wrapper call itself forever.
+                previous = wrapped_func
 
-                def retry_wrapper():
-                    return self.retry_strategy.execute(wrapped_func)
+                def retry_wrapper(previous=previous):
+                    return self.retry_strategy.execute(previous)
 
                 wrapped_func = retry_wrapper
 

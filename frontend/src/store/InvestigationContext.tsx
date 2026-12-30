@@ -7,7 +7,7 @@ interface VoiceNote {
   speaker?: string;
   transcription?: string;
   stressLevel?: number;
-  deceptionIndicators?: string[];
+  stressIndicators?: string[];
   pitchVolatility?: number;
   silenceRatio?: number;
   duration?: number;
@@ -28,7 +28,7 @@ interface Investigation {
   currentAnalysis?: VoiceNote;
   timeline: VoiceNote[];
   patterns: {
-    deceptionCount: number;
+    stressAlertCount: number;
     highStressCount: number;
     contradictions: string[];
   };
@@ -89,8 +89,8 @@ export function InvestigationProvider({ children }: { children: ReactNode }) {
     if (note.stressLevel && note.stressLevel > 60) {
       updated.patterns.highStressCount++;
     }
-    if (note.deceptionIndicators && note.deceptionIndicators.length > 0) {
-      updated.patterns.deceptionCount++;
+    if (note.stressIndicators && note.stressIndicators.length > 0) {
+      updated.patterns.stressAlertCount++;
     }
     
     setInvestigation(updated);

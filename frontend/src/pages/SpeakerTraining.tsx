@@ -43,7 +43,7 @@ export function SpeakerTraining() {
         voiceNotes: [],
         timeline: [],
         patterns: {
-          deceptionCount: 0,
+          stressAlertCount: 0,
           highStressCount: 0,
           contradictions: [],
         },
@@ -68,7 +68,7 @@ export function SpeakerTraining() {
         voiceNotes: [],
         timeline: [],
         patterns: {
-          deceptionCount: 0,
+          stressAlertCount: 0,
           highStressCount: 0,
           contradictions: [],
         },

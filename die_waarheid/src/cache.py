@@ -55,7 +55,9 @@ class AnalysisCache:
         try:
             h = hashlib.sha256()
             with open(file_path, 'rb') as f:
-                return hashlib.sha256(f.read()).hexdigest()
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    h.update(chunk)
+            return h.hexdigest()
         except Exception as e:
             logger.error(f"Error generating file hash: {str(e)}")
             return ""
@@ -145,6 +147,13 @@ class AnalysisCache:
                 logger.info("Cache closed")
             except Exception as e:
                 logger.error(f"Error closing cache: {str(e)}")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+        return False
 
     def __del__(self):
         """Cleanup on deletion"""

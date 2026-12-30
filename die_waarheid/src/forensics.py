@@ -513,6 +513,16 @@ class ForensicsEngine:
                 'stress_level': stress_level,
                 'stress_threshold_exceeded': stress_level > STRESS_THRESHOLD_HIGH,
                 'high_cognitive_load': silence_ratio > SILENCE_RATIO_THRESHOLD,
+                'interpretation': {
+                    'stress_level_meaning': (
+                        'Heuristic arousal indicator from pitch volatility, silence ratio, intensity and '
+                        'MFCC variance. It is not a deception, guilt or credibility measure.'
+                    ),
+                    'confidence': 'low-moderate',
+                    'validated_for_legal_use': False,
+                    'methodology_version': 'stress-v1',
+                    'review_required': 'Qualified forensic expert review before any evidential use.',
+                },
             }
 
             if self.cache:

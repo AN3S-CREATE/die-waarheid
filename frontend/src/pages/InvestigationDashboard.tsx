@@ -42,7 +42,7 @@ export function InvestigationDashboard() {
         duration: analysis.duration,
         intensity: analysis.intensity,
         spectralCentroid: analysis.spectral_centroid,
-        deceptionIndicators: detectDeception(analysis, transcription.text),
+        stressIndicators: detectStressIndicators(analysis, transcription.text),
       };
 
       addVoiceNote(voiceNote);
@@ -57,7 +57,7 @@ export function InvestigationDashboard() {
     }
   };
 
-  const detectDeception = (analysis: AudioAnalysisResponse, text?: string) => {
+  const detectStressIndicators = (analysis: AudioAnalysisResponse, text?: string) => {
     const indicators: string[] = [];
     
     if ((analysis.stress_level ?? 0) > 70) {
@@ -67,7 +67,7 @@ export function InvestigationDashboard() {
       indicators.push('Unusual pitch variation');
     }
     if ((analysis.silence_ratio ?? 0) > 0.4) {
-      indicators.push('Excessive pauses (possible deception)');
+      indicators.push('Excessive pauses');
     }
     if (text && (text.includes('honestly') || text.includes('to be honest'))) {
       indicators.push('Qualifier language detected');
@@ -93,7 +93,7 @@ export function InvestigationDashboard() {
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Forensic Investigation Dashboard</h1>
-          <p className="text-gray-600">Real-time voice analysis, deception detection, and pattern recognition</p>
+          <p className="text-gray-600">Real-time voice analysis, stress indicators, and pattern recognition</p>
         </div>
         {investigation && (
           <div className="text-right">
@@ -121,9 +121,9 @@ export function InvestigationDashboard() {
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-sm text-gray-600">Deception Alerts</div>
+                <div className="text-sm text-gray-600">Stress Alerts</div>
                 <div className="text-3xl font-bold text-red-600">
-                  {investigation?.patterns.deceptionCount || 0}
+                  {investigation?.patterns.stressAlertCount || 0}
                 </div>
               </div>
               <AlertTriangle className="w-8 h-8 text-red-600" />
@@ -230,15 +230,15 @@ export function InvestigationDashboard() {
                   </div>
                 </div>
 
-                {/* Deception Indicators */}
-                {currentNote.deceptionIndicators && currentNote.deceptionIndicators.length > 0 && (
+                {/* Stress Indicators */}
+                {currentNote.stressIndicators && currentNote.stressIndicators.length > 0 && (
                   <div className="bg-red-50 border border-red-200 rounded-lg p-4">
                     <div className="flex items-center space-x-2 mb-2">
                       <AlertTriangle className="w-5 h-5 text-red-600" />
-                      <span className="font-semibold text-red-900">Deception Indicators Detected</span>
+                      <span className="font-semibold text-red-900">Stress Indicators Detected</span>
                     </div>
                     <ul className="space-y-1">
-                      {currentNote.deceptionIndicators.map((indicator, i) => (
+                      {currentNote.stressIndicators.map((indicator, i) => (
                         <li key={i} className="text-sm text-red-800">• {indicator}</li>
                       ))}
                     </ul>
@@ -314,7 +314,7 @@ export function InvestigationDashboard() {
                         <span className="text-sm font-medium truncate flex-1">
                           {note.filename}
                         </span>
-                        {note.deceptionIndicators && note.deceptionIndicators.length > 0 && (
+                        {note.stressIndicators && note.stressIndicators.length > 0 && (
                           <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0 ml-2" />
                         )}
                       </div>

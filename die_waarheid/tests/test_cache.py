@@ -21,8 +21,10 @@ class TestAnalysisCache:
 
     @pytest.fixture
     def cache(self, temp_cache_dir):
-        """Create cache instance with temp directory"""
-        return AnalysisCache(cache_dir=temp_cache_dir)
+        """Create cache instance with temp directory, closed after the test"""
+        cache = AnalysisCache(cache_dir=temp_cache_dir)
+        yield cache
+        cache.close()
 
     @pytest.fixture
     def temp_audio_file(self, temp_cache_dir):

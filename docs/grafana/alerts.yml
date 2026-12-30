@@ -1,0 +1,33 @@
+# Prometheus alert rules for Die Waarheid (build item 12).
+# Scrape /api/metrics (authenticated) every 30s and load this file.
+groups:
+  - name: die-waarheid
+    rules:
+      - alert: DieWaarheidHighErrorRate
+        expr: rate(die_waarheid_http_errors_total[5m]) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Die Waarheid is returning server errors"
+          description: "{{ $value }} errors/s for 5 minutes. Check /api/health and application logs."
+
+      - alert: DieWaarheidServiceDown
+        expr: absent(die_waarheid_uptime_seconds)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Die Waarheid metrics have disappeared"
+          description: "No process_metrics samples. The API may be down; check the container/service."
+
+      - alert: DieWaarheidHighLatency
+        expr: |
+          die_waarheid_http_request_duration_seconds_sum
+          / clamp_min(die_waarheid_http_request_duration_seconds_count, 1) > 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Die Waarheid average request latency is high"
+          description: "Average latency above 5s. Check job queue depth and disk usage."

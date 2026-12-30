@@ -7,7 +7,7 @@ import logging
 import os
 import time
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -21,6 +21,12 @@ from sqlalchemy.sql import text
 logger = logging.getLogger(__name__)
 
 Base = declarative_base()
+
+
+def _utcnow() -> datetime:
+    """Naive UTC timestamp, compatible with SQLite and PostgreSQL columns."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
 
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{TEMP_DIR}/die_waarheid.db")
 
@@ -62,6 +68,9 @@ def query_cache(ttl: int = QUERY_CACHE_TTL):
 
             # Execute function and cache result
             result = func(*args, **kwargs)
+            if len(_query_cache) >= 512:
+                oldest_key = min(_query_cache, key=lambda key: _query_cache[key]['timestamp'])
+                del _query_cache[oldest_key]
             _query_cache[cache_key] = {'result': result, 'timestamp': time.time()}
             logger.debug(f"Cached result for {func.__name__}")
             return result
@@ -110,8 +119,8 @@ class AnalysisResult(Base):
     stress_level = Column(Float, index=True)  # Frequently queried
     stress_threshold_exceeded = Column(Boolean, index=True)  # Frequently filtered
     high_cognitive_load = Column(Boolean, index=True)  # Frequently filtered
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=_utcnow, index=True)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
 
     # Composite indexes for common query patterns
     __table_args__ = (
@@ -132,7 +141,7 @@ class Message(Base):
     sender = Column(String, index=True)
     text = Column(Text)
     message_type = Column(String, index=True)  # Frequently filtered
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=_utcnow)
 
     # Composite indexes for common query patterns
     __table_args__ = (
@@ -156,7 +165,7 @@ class ConversationAnalysis(Base):
     conflict_level = Column(Float)
     manipulation_indicators = Column(JSON)
     summary = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=_utcnow)
 
 
 class PsychologicalProfile(Base):
@@ -174,7 +183,7 @@ class PsychologicalProfile(Base):
     relationship_dynamics = Column(Text)
     risk_assessment = Column(String)
     recommendations = Column(JSON)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=_utcnow)
 
 
 class AnalysisSession(Base):
@@ -190,8 +199,75 @@ class AnalysisSession(Base):
     average_stress_level = Column(Float, nullable=True)
     trust_score = Column(Float, nullable=True)
     status = Column(String, default="active")
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class CaseRecord(Base):
+    """Investigation case with lifecycle status (items 1 and 6)."""
+
+    __tablename__ = "cases"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_id = Column(String, unique=True, index=True)
+    name = Column(String)
+    status = Column(String, default="draft", index=True)  # draft|active|archived|erased
+    stage = Column(String, default="import")  # import|transcribe|analyse|review|report
+    lawful_basis = Column(String)
+    participants = Column(JSON, default=list)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+    archived_at = Column(DateTime, nullable=True)
+    erase_after = Column(DateTime, nullable=True, index=True)
+
+
+class CaseStep(Base):
+    """One resumable wizard step per case."""
+
+    __tablename__ = "case_steps"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_id = Column(String, index=True)
+    step = Column(String, index=True)  # import|transcribe|analyse|review|report
+    status = Column(String, default="pending")  # pending|running|succeeded|failed
+    detail = Column(JSON, default=dict)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    __table_args__ = (Index('idx_case_step_unique', 'case_id', 'step', unique=True),)
+
+
+class JobRecord(Base):
+    """Background job persistence (item 2)."""
+
+    __tablename__ = "jobs"
+
+    id = Column(String, primary_key=True)  # uuid hex; also the public job id
+    kind = Column(String, index=True)  # transcribe|analyse|chat_analyse|report|intake
+    case_id = Column(String, index=True, nullable=True)
+    status = Column(String, default="queued", index=True)  # queued|running|succeeded|failed|cancelled
+    progress = Column(Integer, default=0)
+    attempts = Column(Integer, default=0)
+    max_attempts = Column(Integer, default=3)
+    payload = Column(JSON, default=dict)
+    result = Column(JSON, nullable=True)
+    error = Column(Text, nullable=True)
+    cancel_requested = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=_utcnow, index=True)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class ReviewDecision(Base):
+    """Reviewer accept/reject decisions with notes (item 5)."""
+
+    __tablename__ = "review_decisions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_id = Column(String, index=True)
+    finding_id = Column(String, index=True)
+    decision = Column(String)  # accepted|rejected|needs_review
+    note = Column(Text)
+    reviewer = Column(String)
+    created_at = Column(DateTime, default=_utcnow)
 
 
 class DatabaseManager:
@@ -327,6 +403,7 @@ class DatabaseManager:
                 )
                 session.add(analysis)
             logger.info(f"Stored analysis result for {result.get('filename')}")
+            clear_query_cache()
             return True
 
         except Exception as e:
@@ -354,6 +431,7 @@ class DatabaseManager:
                     message_type=message.get('message_type', 'text'),
                 )
                 session.add(msg)
+            clear_query_cache()
             return True
 
         except Exception as e:
@@ -385,6 +463,7 @@ class DatabaseManager:
                 )
                 session.add(conv_analysis)
             logger.info(f"Stored conversation analysis for case {case_id}")
+            clear_query_cache()
             return True
 
         except Exception as e:
@@ -416,6 +495,7 @@ class DatabaseManager:
                 )
                 session.add(psych_profile)
             logger.info(f"Stored psychological profile for case {case_id}")
+            clear_query_cache()
             return True
 
         except Exception as e:

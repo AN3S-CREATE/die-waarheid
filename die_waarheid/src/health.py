@@ -36,7 +36,7 @@ class HealthChecker:
         try:
             cpu_percent = psutil.cpu_percent(interval=1)
             memory = psutil.virtual_memory()
-            disk = shutil.disk_usage('/')
+            disk = shutil.disk_usage(Path.cwd().anchor or "/")
 
             return {
                 'cpu_percent': cpu_percent,
@@ -77,7 +77,7 @@ class HealthChecker:
             try:
                 path = Path(path)
                 exists = path.exists()
-                writable = exists and path.stat().st_mode & 0o200
+                writable = bool(exists and path.stat().st_mode & 0o200)
                 results[name] = {
                     'path': str(path),
                     'exists': exists,
@@ -146,7 +146,10 @@ class HealthChecker:
             Dictionary with database status
         """
         try:
-            from database import DatabaseManager
+            try:
+                from .database import DatabaseManager
+            except ImportError:
+                from src.database import DatabaseManager
 
             db = DatabaseManager()
             if db.engine:

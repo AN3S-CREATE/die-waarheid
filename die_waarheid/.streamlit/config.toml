@@ -1,8 +1,8 @@
 [server]
 maxUploadSize = 500
 maxMessageSize = 500
-enableXsrfProtection = false
-enableCORS = false
+enableXsrfProtection = true
+enableCORS = true
 headless = true
 runOnSave = false
 

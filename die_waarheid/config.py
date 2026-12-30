@@ -197,10 +197,9 @@ MAX_WORKERS = 4
 # PRIVACY & SECURITY
 # ==============================================================================
 
-ANONYMIZE_PHONE_NUMBERS = True
-ANONYMIZE_NAMES = True
-AUTO_CLEANUP_TEMP_FILES = True
-CLEANUP_DELAY_HOURS = 24
+# Retention, anonymisation and audit-chain helpers live in src/privacy.py.
+# Their windows are configured with RETENTION_* environment variables; see
+# .env.example and docs/PRIVACY.md.
 
 # ==============================================================================
 # LOGGING
@@ -324,8 +323,13 @@ def validate_config():
     errors = []
     warnings = []
 
-    if not GEMINI_API_KEY:
-        errors.append("❌ GEMINI_API_KEY not set in .env file")
+    environment = os.getenv("ENVIRONMENT", "development").lower()
+
+    if not USE_FREE_AI and not GEMINI_API_KEY:
+        errors.append("❌ GEMINI_API_KEY not set in .env file (required when USE_FREE_AI=false)")
+
+    if environment in {"production", "prod"} and not os.getenv("API_KEY"):
+        errors.append("❌ API_KEY must be set when ENVIRONMENT=production")
 
     if not HUGGINGFACE_TOKEN:
         warnings.append("⚠️ HUGGINGFACE_TOKEN not set (speaker diarization will be disabled)")

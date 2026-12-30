@@ -34,8 +34,11 @@ Install the application tests and run the same coverage gate:
 ```bash
 python -m pip install -r requirements.txt
 python -m pip install -r test-requirements.txt
-pytest tests/ --cov=die_waarheid --cov-report=xml --cov-report=term-missing --junitxml=junit.xml
+pytest --cov-report=xml --junitxml=junit.xml
 ```
+
+`pytest.ini` collects both `tests/` and `die_waarheid/tests/`. The coverage threshold
+is a ratchet: raise it as suites grow, never lower it without review.
 
 Validate the frontend and container:
 
@@ -43,10 +46,20 @@ Validate the frontend and container:
 cd frontend
 npm ci --no-audit
 npm run lint
+npm run test
 npm run build
 cd ..
 docker build --tag die-waarheid:ci .
 ```
+
+The Docker image installs from `requirements.lock`, a universal resolution of
+`requirements.txt` generated with:
+
+```bash
+uv pip compile requirements.txt --universal --python-version 3.11 -o requirements.lock
+```
+
+Regenerate the lock whenever dependencies change and include it in the same PR.
 
 If [`act`](https://github.com/nektos/act) and Docker are installed, use a clean pull-request simulation:
 

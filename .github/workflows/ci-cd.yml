@@ -98,10 +98,8 @@ jobs:
 
       - name: Run tests with coverage
         run: >-
-          pytest tests/
-          --cov=die_waarheid
+          pytest
           --cov-report=xml
-          --cov-report=term-missing
           --junitxml=junit-${{ matrix.python-version }}.xml
 
       - name: Upload test reports
@@ -144,6 +142,9 @@ jobs:
 
       - name: Lint frontend
         run: npm run lint
+
+      - name: Test frontend
+        run: npm run test
 
       - name: Build frontend
         run: npm run build

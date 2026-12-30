@@ -1,0 +1,36 @@
+{
+  "title": "Die Waarheid — API operations",
+  "uid": "die-waarheid-api",
+  "description": "Request volume, latency, errors and job-queue depth scraped from /api/metrics (Prometheus exposition).",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "HTTP requests by route",
+      "targets": [{ "expr": "sum by (path) (rate(die_waarheid_http_requests_total[5m]))", "legendFormat": "{{path}}" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "5xx errors",
+      "targets": [{ "expr": "rate(die_waarheid_http_errors_total[5m])", "legendFormat": "errors/s" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Request latency (average seconds)",
+      "targets": [{ "expr": "die_waarheid_http_request_duration_seconds_sum / die_waarheid_http_request_duration_seconds_count", "legendFormat": "{{path}}" }]
+    },
+    {
+      "type": "stat",
+      "title": "Uptime (seconds)",
+      "targets": [{ "expr": "die_waarheid_uptime_seconds" }]
+    },
+    {
+      "type": "stat",
+      "title": "In-flight requests",
+      "targets": [{ "expr": "die_waarheid_http_inflight_requests" }]
+    }
+  ]
+}

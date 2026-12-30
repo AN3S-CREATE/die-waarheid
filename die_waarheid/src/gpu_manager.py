@@ -155,19 +155,19 @@ class GPUManager:
                 try:
                     util = pynvml.nvmlDeviceGetUtilizationRates(handle)
                     utilization = util.gpu
-                except:
+                except Exception:
                     utilization = 0.0
 
                 # Get temperature
                 try:
                     temperature = pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
-                except:
+                except Exception:
                     temperature = None
 
                 # Get power draw
                 try:
                     power_draw = pynvml.nvmlDeviceGetPowerUsage(handle) / 1000.0  # mW to W
-                except:
+                except Exception:
                     power_draw = None
 
                 device_info = GPUInfo(
@@ -185,7 +185,7 @@ class GPUManager:
             # Get driver version
             try:
                 driver_version = pynvml.nvmlSystemGetDriverVersion().decode('utf-8')
-            except:
+            except Exception:
                 driver_version = None
 
             # Update or create CUDA info

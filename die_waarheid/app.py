@@ -4,6 +4,7 @@ Forensic-Grade WhatsApp Communication Analysis Platform
 """
 
 import logging
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -18,6 +19,7 @@ from config import (
     APP_VERSION,
     AUDIO_DIR,
     REPORTS_DIR,
+    STRESS_THRESHOLD_HIGH,
     TEMP_DIR,
     TEXT_DIR,
     get_config_summary,
@@ -25,13 +27,9 @@ from config import (
 )
 from src.ai_analyzer import AIAnalyzer
 from src.chat_parser import WhatsAppParser
-from src.forensics import ForensicsEngine
 from src.gdrive_handler import GDriveHandler
-from src.mobitab_builder import MobitabBuilder
-from src.profiler import PsychologicalProfiler
 from src.report_generator import ReportGenerator
 from src.visualizations import VisualizationEngine
-from src.whisper_transcriber import WhisperTranscriber
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +78,12 @@ def render_header():
 
     with col2:
         st.metric("Version", APP_VERSION)
+
+    # Build item 13: the React app (port 3000) is the primary frontend; this
+    # Streamlit UI remains available for analysts who prefer it.
+    st.info(
+        "Primary UI: the React app (Guided Wizard + Reviewer) on port 3000. This Streamlit view shares the same backend and data."
+    )
 
     st.divider()
 
@@ -557,7 +561,7 @@ def page_data_import():
                     # Get date organization stats
                     organized_dir = AUDIO_DIR / "organized"
                     if organized_dir.exists():
-                        date_dirs = [d for d in organized_dir.iterdir() if d.is_dir() and d.name.match(r"\d{4}-\d{2}")]
+                        date_dirs = [d for d in organized_dir.iterdir() if d.is_dir() and re.fullmatch(r"\d{4}-\d{2}", d.name)]
                         if date_dirs:
                             st.write("**Files by Date:**")
                             for date_dir in sorted(date_dirs):
@@ -915,6 +919,10 @@ def page_audio_analysis():
                 # Summary statistics
                 if processed_results:
                     st.subheader("📊 Analysis Results")
+                    st.caption(
+                        "Heuristic stress indicators derived from vocal features. "
+                        "They are not deception or guilt measures and require expert review."
+                    )
 
                     avg_stress = sum(r['stress_level'] for r in processed_results) / len(processed_results)
                     avg_pitch_vol = sum(r['pitch_volatility'] for r in processed_results) / len(processed_results)
@@ -1021,126 +1029,287 @@ def page_chat_analysis():
                 st.error(f"❌ Chat analysis failed: {e}")
 
 
+def _collect_messages() -> list:
+    """Flatten messages from parsers stored in the Streamlit session."""
+    messages = []
+    for parser in st.session_state.get("chat_parsers", []) or []:
+        try:
+            messages.extend(parser.get_messages())
+        except Exception as e:
+            logger.warning(f"Could not read messages from a parser: {e}")
+    return messages
+
+
 def page_ai_analysis():
-    """AI analysis page"""
+    """AI analysis page backed by real parsed chat data."""
     st.header("🧠 AI Analysis")
 
-    st.subheader("Gemini-Powered Psychological Profiling")
+    st.subheader("Psychological Profiling")
+
+    messages = _collect_messages()
+    if not messages:
+        st.warning("No parsed chat data in this session. Import a WhatsApp export under **Data Import** first.")
+        return
+
+    st.info(f"Analyzing {len(messages)} messages from {len(st.session_state.get('chat_parsers', []))} file(s).")
 
     col1, col2 = st.columns(2)
 
     with col1:
         st.write("**Analysis Options**")
-
-        analyze_emotions = st.checkbox("Analyze Emotions", value=True)
-        detect_patterns = st.checkbox("Detect Behavioral Patterns", value=True)
+        analyze_emotions = st.checkbox("Analyze Conversation", value=True)
+        detect_patterns = st.checkbox("Detect Contradictions", value=True)
         profile_participants = st.checkbox("Create Participant Profiles", value=True)
-        detect_contradictions = st.checkbox("Detect Contradictions", value=True)
 
     with col2:
         st.write("**AI Settings**")
-
-        temperature = st.slider("Temperature", 0.0, 1.0, 0.2)
-        max_tokens = st.slider("Max Tokens", 1000, 8192, 4096)
+        st.caption("Analysis uses the configured local free-AI models or Gemini when a key is present.")
+        if st.button("Show AI status"):
+            st.json(AIAnalyzer().get_analysis_status())
 
     if st.button("🚀 Run AI Analysis"):
-        st.info("AI analysis would use Gemini to analyze conversation patterns")
-        st.write("Analysis includes:")
-        st.write("- Psychological profiling")
-        st.write("- Contradiction detection")
-        st.write("- Toxicity assessment")
-        st.write("- Trust score calculation")
+        analyzer = AIAnalyzer()
+        conversation = {}
+        contradictions = {}
+
+        with st.spinner("Analyzing conversation..."):
+            try:
+                if analyze_emotions:
+                    conversation = analyzer.analyze_conversation(messages)
+                    st.subheader("Conversation Analysis")
+                    st.json(conversation)
+
+                if detect_patterns:
+                    contradictions = analyzer.detect_contradictions(messages)
+                    st.subheader("Contradiction Analysis")
+                    st.json(contradictions)
+
+                if profile_participants:
+                    profile = analyzer.generate_psychological_profile(messages)
+                    st.subheader("Psychological Profile")
+                    st.json(profile)
+
+                toxicity = max(
+                    (analyzer.detect_toxicity(m.get("text", "")).get("toxicity_score", 0.0) for m in messages),
+                    default=0.0,
+                )
+                gaslighting = max(
+                    (analyzer.detect_gaslighting(m.get("text", "")).get("gaslighting_score", 0.0) for m in messages),
+                    default=0.0,
+                )
+                trust_score = analyzer.calculate_trust_score(conversation, contradictions, toxicity, gaslighting)
+                st.metric("Composite Trust Score", f"{trust_score:.1f}/100")
+                st.caption(
+                    "Heuristic score from conflict, inconsistency, toxicity and gaslighting indicators; not a legal conclusion."
+                )
+            except Exception as e:
+                st.error(f"❌ AI analysis failed: {e}")
 
 
 def page_visualizations():
-    """Visualizations page"""
+    """Visualizations page backed by parsed messages and stored audio results."""
     st.header("📈 Visualizations")
 
     st.subheader("Interactive Analysis Charts")
 
-    chart_type = st.selectbox(
-        "Select Chart Type",
-        [
-            "Stress Timeline",
-            "Speaker Distribution",
-            "Message Frequency",
-            "Bio-Signal Heatmap",
-            "Forensic Flags",
-            "Emotion Distribution",
-            "Conversation Flow",
-            "Dashboard",
-        ],
+    messages = _collect_messages()
+    if not messages:
+        st.warning("No parsed chat data in this session. Import a WhatsApp export under **Data Import** first.")
+        return
+
+    import pandas as pd
+
+    timeline = pd.DataFrame(
+        {
+            "Recorded_At": [m.get("timestamp") for m in messages],
+            "Sender": [m.get("sender", "Unknown") for m in messages],
+            "Message_Type": [m.get("message_type", "text") for m in messages],
+        }
     )
 
-    if st.button("📊 Generate Chart"):
-        st.info(f"Would generate {chart_type} visualization")
-        st.write("Chart features:")
-        st.write("- Interactive Plotly charts")
-        st.write("- Hover information")
-        st.write("- Export to image")
-        st.write("- Zoom and pan controls")
+    chart_type = st.selectbox(
+        "Select Chart Type",
+        ["Message Frequency", "Speaker Distribution", "Stress Timeline (audio results)"],
+    )
+
+    engine = VisualizationEngine()
+
+    try:
+        if chart_type == "Message Frequency":
+            st.plotly_chart(engine.create_message_timeline(timeline), use_container_width=True)
+        elif chart_type == "Speaker Distribution":
+            st.plotly_chart(engine.create_speaker_distribution(timeline), use_container_width=True)
+        else:
+            from src.database import DatabaseManager
+
+            results = DatabaseManager().get_analysis_results("MAIN_CASE")
+            audio = pd.DataFrame(
+                [
+                    {
+                        "Recorded_At": result.get("created_at"),
+                        "Stress_Level": result.get("stress_level", 0.0),
+                        "Message_Type": "audio",
+                    }
+                    for result in results
+                    if result.get("created_at")
+                ]
+            )
+            if audio.empty:
+                st.info("No stored audio analysis results yet. Run audio analysis first.")
+            else:
+                st.plotly_chart(engine.create_stress_timeline(audio), use_container_width=True)
+    except Exception as e:
+        st.error(f"❌ Could not render chart: {e}")
 
 
 def page_pipeline_results():
-    """Pipeline results page"""
+    """Pipeline results page backed by the analysis database."""
     st.header("🔄 Pipeline Results")
 
     st.subheader("Processing Pipeline Status")
 
-    # Display pipeline stages
-    stages = [
-        ("Audio Transcription", "✅ Complete"),
-        ("Forensic Analysis", "✅ Complete"),
-        ("AI Analysis", "✅ Complete"),
-        ("Report Generation", "⏳ In Progress"),
-    ]
+    from src.database import DatabaseManager
 
-    for stage, status in stages:
-        col1, col2 = st.columns([3, 1])
-        with col1:
-            st.write(f"**{stage}**")
-        with col2:
-            st.write(status)
+    case_id = st.text_input("Case ID", "MAIN_CASE")
+    db = DatabaseManager()
 
-    st.subheader("Recent Results")
+    try:
+        stats = db.get_case_statistics(case_id)
+        results = db.get_analysis_results(case_id)
+    except Exception as e:
+        st.error(f"❌ Could not read pipeline results: {e}")
+        return
 
-    # Display recent analysis results
-    if st.button("🔄 Refresh Results"):
-        st.info("Pipeline results refreshed")
-        st.write("Latest analysis:")
-        st.write("- Stress level: 65%")
-        st.write("- Confidence: 87%")
-        st.write("- Processing time: 2.3s")
+    if not results and not stats.get("total_messages"):
+        st.info("No pipeline runs recorded for this case yet. Analyze audio or import messages to populate results.")
+        return
+
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric("Messages Stored", stats.get("total_messages", 0))
+    with col2:
+        st.metric("Audio Analyses", stats.get("total_analyses", 0))
+    with col3:
+        st.metric("Average Stress", f"{stats.get('average_stress_level', 0.0):.1f}")
+
+    if results:
+        st.subheader("Recent Audio Results")
+        import pandas as pd
+
+        st.dataframe(pd.DataFrame(results), use_container_width=True)
+    else:
+        st.info("No stored audio analysis results for this case yet.")
 
 
 def page_report_generation():
-    """Report generation page"""
+    """Report generation page using real parsed messages and stored results."""
     st.header("📄 Report Generation")
 
     st.subheader("Forensic Analysis Report")
+
+    messages = _collect_messages()
+    if not messages:
+        st.warning("No parsed chat data in this session. Import a WhatsApp export under **Data Import** first.")
+        return
 
     col1, col2 = st.columns(2)
 
     with col1:
         st.write("**Case Information**")
-
         case_id = st.text_input("Case ID", "CASE_001")
         chat_name = st.text_input("Chat Name", "Investigation")
 
     with col2:
         st.write("**Report Options**")
-
-        export_formats = st.multiselect("Export Formats", ["Markdown", "HTML", "JSON", "PDF"], default=["Markdown", "HTML"])
+        export_formats = st.multiselect("Export Formats", ["Markdown", "HTML", "JSON"], default=["Markdown"])
 
     if st.button("📝 Generate Report"):
-        st.info(f"Would generate report for case {case_id}")
-        st.write("Report sections:")
-        st.write("- Executive Summary")
-        st.write("- Psychological Profile")
-        st.write("- Detected Contradictions")
-        st.write("- Bio-Signal Analysis")
-        st.write("- Recommendations")
-        st.write("- Legal Disclaimer")
+        with st.spinner("Building report from parsed messages..."):
+            try:
+                from src.database import DatabaseManager
+
+                analyzer = AIAnalyzer()
+                conversation = analyzer.analyze_conversation(messages)
+                contradictions = analyzer.detect_contradictions(messages)
+                profile = analyzer.generate_psychological_profile(messages)
+
+                toxicity = max(
+                    (analyzer.detect_toxicity(m.get("text", "")).get("toxicity_score", 0.0) for m in messages),
+                    default=0.0,
+                )
+                gaslighting = max(
+                    (analyzer.detect_gaslighting(m.get("text", "")).get("gaslighting_score", 0.0) for m in messages),
+                    default=0.0,
+                )
+                trust_score = analyzer.calculate_trust_score(conversation, contradictions, toxicity, gaslighting)
+
+                timestamps = [m["timestamp"] for m in messages if isinstance(m.get("timestamp"), datetime)]
+                date_range = (
+                    (min(timestamps), max(timestamps)) if timestamps else (datetime.now() - timedelta(days=1), datetime.now())
+                )
+                senders = sorted({m.get("sender", "Unknown") for m in messages})
+                audio_count = sum(
+                    len(list(AUDIO_DIR.rglob(f"*.{ext}"))) for ext in ['mp3', 'wav', 'opus', 'ogg', 'm4a', 'aac']
+                )
+
+                db_stats = DatabaseManager().get_case_statistics(case_id)
+
+                generator = ReportGenerator()
+                generator.set_case_info(
+                    case_id=case_id,
+                    date_range=date_range,
+                    participants=senders,
+                    total_messages=len(messages),
+                    total_audio=audio_count,
+                )
+
+                critical_findings = []
+                if contradictions.get("contradictions"):
+                    critical_findings.append(f"{len(contradictions['contradictions'])} contradiction(s) detected")
+                if toxicity >= 0.4:
+                    critical_findings.append(f"Toxicity indicator at {toxicity:.2f}")
+                if gaslighting >= 0.3:
+                    critical_findings.append(f"Gaslighting indicator at {gaslighting:.2f}")
+
+                generator.add_executive_summary(
+                    trust_score=trust_score,
+                    critical_findings=critical_findings,
+                    key_metrics={
+                        "Chat": chat_name,
+                        "Messages": len(messages),
+                        "Participants": len(senders),
+                        "Audio files": audio_count,
+                        "Stored audio analyses": db_stats.get("total_analyses", 0),
+                    },
+                )
+                generator.add_psychological_profile(profile)
+                generator.add_contradictions(contradictions.get("contradictions", []))
+                generator.add_biosignal_analysis(
+                    {
+                        "average_stress": float(db_stats.get("average_stress_level", 0.0)),
+                        "high_stress_count": len(
+                            DatabaseManager().get_high_stress_results(case_id, threshold=STRESS_THRESHOLD_HIGH)
+                        ),
+                    }
+                )
+                generator.add_recommendations(profile.get("recommendations", []))
+
+                markdown_report = generator.generate_markdown_report()
+                st.markdown(markdown_report)
+
+                if "Markdown" in export_formats:
+                    st.download_button("📥 Download Markdown", markdown_report, file_name=f"{case_id}_report.md")
+                if "HTML" in export_formats:
+                    st.download_button(
+                        "📥 Download HTML", generator.generate_html_report(), file_name=f"{case_id}_report.html"
+                    )
+                if "JSON" in export_formats:
+                    st.download_button(
+                        "📥 Download JSON", generator.generate_json_report(), file_name=f"{case_id}_report.json"
+                    )
+
+            except Exception as e:
+                st.error(f"❌ Report generation failed: {e}")
 
 
 def page_speaker_training():
@@ -1178,8 +1347,12 @@ def page_speaker_training():
         st.subheader("🔧 Initialize Investigation")
         st.write("First, set up the two participants for this investigation:")
 
-        # Add reset button
-        if st.button("🗑️ Clear All Speaker Data", type="secondary"):
+        # Add reset button (guarded: this deletes the local speaker database)
+        confirm_clear = st.checkbox(
+            "I understand this permanently deletes the local speaker database",
+            key="confirm_clear_speakers",
+        )
+        if st.button("🗑️ Clear All Speaker Data", type="secondary", disabled=not confirm_clear):
             try:
                 # Clear session state
                 if 'speaker_system' in st.session_state:

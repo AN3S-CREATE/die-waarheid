@@ -32,6 +32,7 @@ class ForensicsResult(BaseModel):
     stress_level: float = Field(ge=0, le=100, description="Composite stress level")
     stress_threshold_exceeded: bool
     high_cognitive_load: bool
+    interpretation: Optional[Dict[str, Any]] = None
     message: Optional[str] = None
     timestamp: datetime = Field(default_factory=datetime.now)
 

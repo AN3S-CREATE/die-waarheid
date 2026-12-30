@@ -22,11 +22,11 @@ RUN apt-get update && apt-get install -y \
 WORKDIR /app
 
 # Copy requirements first for better caching
-COPY requirements.txt .
+COPY requirements.txt requirements.lock ./
 
-# Install Python dependencies
+# Install Python dependencies from the universal lock file
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir -r requirements.lock
 
 # Production stage
 FROM python:3.11-slim AS production

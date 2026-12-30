@@ -1,0 +1,51 @@
+name: Nightly Full Stack
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  full-stack:
+    name: Full ML stack tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements.lock
+            test-requirements.txt
+
+      - name: Install locked application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.lock
+          python -m pip install -r test-requirements.txt
+
+      - name: Run the full test suites (legacy AI/pipeline included)
+        run: >-
+          pytest
+          --cov-report=term-missing
+
+      - name: Upload nightly report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-test-report
+          path: htmlcov
+          if-no-files-found: ignore
+          retention-days: 14

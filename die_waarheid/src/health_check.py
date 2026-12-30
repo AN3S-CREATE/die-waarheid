@@ -171,8 +171,9 @@ class HealthChecker:
             try:
                 processor = PipelineProcessor()
                 pipeline_stats = processor.get_summary_stats()
-            except:
-                pass
+            except Exception as exc:
+                logger.debug("Pipeline statistics unavailable: %s", exc)
+                pipeline_stats = {}
 
             return {
                 'timestamp': datetime.now().isoformat(),

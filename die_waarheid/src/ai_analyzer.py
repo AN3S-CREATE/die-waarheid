@@ -148,7 +148,9 @@ class AIAnalyzer:
             # Use advanced security module for comprehensive sanitization
             from src.security import sanitize_user_input
 
-            return sanitize_user_input(text, max_length)
+            cleaned = sanitize_user_input(text, max_length)
+            # Strip code fences consistently with the fallback path.
+            return cleaned.replace('```', '').replace('"""', '').replace("'''", '').strip()
         except ImportError:
             # Fallback to basic sanitization if security module unavailable
             if not isinstance(text, str):

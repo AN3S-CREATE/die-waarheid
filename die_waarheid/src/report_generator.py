@@ -22,7 +22,26 @@ class ReportGenerator:
     """
 
     def __init__(self):
-        self.report_data = {}
+        # Safe defaults so a partially-populated report still renders instead
+        # of raising KeyError on the template placeholders.
+        self.report_data = {
+            'timestamp': '',
+            'case_id': 'UNKNOWN',
+            'date_range': 'Not specified',
+            'total_messages': 0,
+            'total_audio': 0,
+            'participants': 'Not specified',
+            'duration': 'Not measured',
+            'trust_score': 'Not calculated',
+            'trust_interpretation': '',
+            'critical_findings': '- None recorded',
+            'metrics_summary': '',
+            'psychological_profile': '',
+            'contradictions': '',
+            'biosignal_summary': '',
+            'recommendations': '',
+            'report_id': '',
+        }
         self.case_id = None
         self.generated_at = None
 
@@ -53,6 +72,7 @@ class ReportGenerator:
         self.report_data['total_messages'] = total_messages
         self.report_data['total_audio'] = total_audio
         self.report_data['timestamp'] = self.generated_at.strftime('%Y-%m-%d %H:%M:%S')
+        self.report_data['report_id'] = f"{case_id}-{self.generated_at.strftime('%Y%m%d%H%M%S')}"
 
         logger.info(f"Set case info for {case_id}")
 

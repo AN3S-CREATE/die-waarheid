@@ -46,10 +46,10 @@ The React frontend for Die Waarheid is now **100% complete** with all features i
 
 ```bash
 cd die_waarheid
-uvicorn api_server:app --host 0.0.0.0 --port 8001 --reload
+uvicorn api_server:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-**Backend will run on:** http://localhost:8001
+**Backend will run on:** http://localhost:8000
 
 ### Step 2: Start the React Frontend
 
@@ -144,12 +144,12 @@ die_waarheid_main/
 
 ### Frontend Configuration (`.env`)
 ```env
-VITE_API_URL=http://localhost:8001
+VITE_API_URL=http://localhost:8000
 ```
 
 ### Backend Configuration
-- **Port:** 8001 (configurable in `api_server.py`)
-- **CORS:** Allows localhost:3000 and localhost:5173
+- **Port:** 8000 (configurable in `api_server.py`)
+- **CORS:** Allows localhost:3000 and localhost:3000
 - **File Upload:** Temporary files stored in system temp directory
 - **Cache:** Analysis cache in `data/temp/analysis_cache`
 
@@ -168,13 +168,14 @@ Output will be in `frontend/dist/`
 ### Run Frontend Tests
 ```bash
 cd frontend
+npm test
 npm run lint
 ```
 
 ### API Documentation
 FastAPI provides automatic API documentation:
-- **Swagger UI:** http://localhost:8001/docs
-- **ReDoc:** http://localhost:8001/redoc
+- **Swagger UI:** http://localhost:8000/docs
+- **ReDoc:** http://localhost:8000/redoc
 
 ---
 
@@ -252,17 +253,17 @@ The React frontend is **100% complete** and ready for use. All core features are
 
 ### Port Configuration
 - **Frontend:** Port 3000 (Vite dev server)
-- **Backend:** Port 8001 (FastAPI/Uvicorn)
+- **Backend:** Port 8000 (FastAPI/Uvicorn)
 - **Streamlit:** Port 8504 (legacy Python app, still available)
 
 ### API URL
-The frontend is configured to use `http://localhost:8001` for API calls. This can be changed in `frontend/.env`.
+The frontend is configured to use `http://localhost:8000` for API calls. This can be changed in `frontend/.env`.
 
 ### CORS
 The backend allows requests from:
 - http://localhost:3000
 - http://127.0.0.1:3000
-- http://localhost:5173
+- http://localhost:3000
 - http://127.0.0.1:5173
 
 ### File Uploads
@@ -276,10 +277,11 @@ The backend allows requests from:
 
 The application is ready to use! You can:
 
-1. **Start both servers** (backend on 8001, frontend on 3000)
+1. **Start both servers** (backend on 8000, frontend on 3000)
 2. **Access the app** at http://localhost:3000
 3. **Upload audio files** for transcription
 4. **Train speaker profiles** with voice samples
 5. **Analyze audio** for forensic insights
 
 **The React frontend is 100% complete and fully functional!** 🎉
+

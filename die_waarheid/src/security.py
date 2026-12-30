@@ -3,11 +3,13 @@ Advanced Security Module for Die Waarheid
 Provides comprehensive input sanitization, validation, and security headers
 """
 
+import hashlib
 import html
 import logging
 import os
 import re
 import secrets
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
@@ -31,8 +33,9 @@ INJECTION_PATTERNS = [
     r"(?i)(union\s+select|drop\s+table|delete\s+from|insert\s+into)",
     r"(?i)(exec\s*\(|execute\s*\(|sp_executesql)",
     r"(?i)(\bor\b\s+\d+\s*=\s*\d+|\band\b\s+\d+\s*=\s*\d+)",
-    # Command injection patterns (semicolon excluded — common in Afrikaans text)
-    r"(?i)(\||&|`|\$\(|\${|<\(|>\()",
+    # Command injection patterns. A single '&' or '|' is ordinary prose
+    # (especially in Afrikaans chat text), so only compound operators count.
+    r"(?i)(&&|\|\||\$\(|\$\{|<\(|>\()",
     r"(?i)(rm\s+-rf|del\s+/|format\s+c:)",
     r"(?i)(wget|curl|nc\s+|netcat)",
     # Script injection patterns
@@ -57,6 +60,28 @@ ALLOWED_HTML_ATTRIBUTES = {'*': ['class', 'id'], 'a': ['href', 'title'], 'img': 
 
 # Rate limiting storage
 _rate_limit_storage: Dict[str, List[float]] = {}
+_rate_limit_lock = threading.Lock()
+_MAX_RATE_LIMIT_KEYS = 10_000
+
+# Binary media types are validated by magic number instead of content
+# scanning: script-like byte sequences occur naturally in compressed audio.
+BINARY_MEDIA_EXTENSIONS = {
+    '.wav',
+    '.mp3',
+    '.m4a',
+    '.mp4',
+    '.ogg',
+    '.opus',
+    '.flac',
+    '.aac',
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.gif',
+    '.webp',
+    '.pdf',
+    '.zip',
+}
 
 
 class SecurityValidator:
@@ -96,7 +121,8 @@ class SecurityValidator:
 
         # Injection detection
         if strict_mode and self._detect_injection_attempts(text):
-            self._log_security_event("injection_attempt", {"input": text[:100]})
+            digest = hashlib.sha256(text.encode('utf-8', 'ignore')).hexdigest()[:16]
+            self._log_security_event("injection_attempt", {"input_length": len(text), "input_sha256_16": digest})
             raise HTTPException(status_code=400, detail="Potentially malicious input detected")
 
         # HTML sanitization
@@ -165,7 +191,8 @@ class SecurityValidator:
         """
         try:
             # Size validation
-            if max_size and len(file_content) > max_size:
+            max_size = max_size if max_size is not None else int(os.getenv("MAX_FILE_SIZE", str(500 * 1024 * 1024)))
+            if len(file_content) > max_size:
                 return False, f"File too large. Maximum size: {max_size} bytes"
 
             # Extension validation
@@ -179,8 +206,8 @@ class SecurityValidator:
                 return False, "File content doesn't match extension"
 
             # Scan for embedded scripts or malicious content
-            if self._scan_file_content(file_content):
-                self._log_security_event("malicious_file_upload", {"filename": filename})
+            if self._scan_file_content(file_content, filename):
+                self._log_security_event("malicious_file_upload", {"filename": self.sanitize_filename(filename)})
                 return False, "File contains potentially malicious content"
 
             return True, "File validation passed"
@@ -213,31 +240,39 @@ class SecurityValidator:
         key = f"{client_ip}:{endpoint}"
         current_time = time.time()
 
-        # Initialize or clean old entries
-        if key not in _rate_limit_storage:
-            _rate_limit_storage[key] = []
+        with _rate_limit_lock:
+            # Bound memory growth from arbitrary client/endpoint combinations.
+            if len(_rate_limit_storage) >= _MAX_RATE_LIMIT_KEYS and key not in _rate_limit_storage:
+                for stale_key in [k for k, v in _rate_limit_storage.items() if not v][: _MAX_RATE_LIMIT_KEYS // 4]:
+                    del _rate_limit_storage[stale_key]
+                if len(_rate_limit_storage) >= _MAX_RATE_LIMIT_KEYS:
+                    _rate_limit_storage.pop(next(iter(_rate_limit_storage)))
 
-        # Remove old requests outside the window
-        _rate_limit_storage[key] = [req_time for req_time in _rate_limit_storage[key] if current_time - req_time < window]
+            # Initialize or clean old entries
+            if key not in _rate_limit_storage:
+                _rate_limit_storage[key] = []
 
-        # Check if limit exceeded
-        if len(_rate_limit_storage[key]) >= limit:
-            self._log_security_event(
-                "rate_limit_exceeded",
-                {"client_ip": client_ip, "endpoint": endpoint, "requests": len(_rate_limit_storage[key])},
-            )
+            # Remove old requests outside the window
+            _rate_limit_storage[key] = [req_time for req_time in _rate_limit_storage[key] if current_time - req_time < window]
 
-            return False, {
-                "requests_made": len(_rate_limit_storage[key]),
-                "requests_limit": limit,
-                "window_seconds": window,
-                "retry_after": window,
-            }
+            # Check if limit exceeded
+            if len(_rate_limit_storage[key]) >= limit:
+                self._log_security_event(
+                    "rate_limit_exceeded",
+                    {"client_ip": client_ip, "endpoint": endpoint, "requests": len(_rate_limit_storage[key])},
+                )
 
-        # Add current request
-        _rate_limit_storage[key].append(current_time)
+                return False, {
+                    "requests_made": len(_rate_limit_storage[key]),
+                    "requests_limit": limit,
+                    "window_seconds": window,
+                    "retry_after": window,
+                }
 
-        return True, {"requests_made": len(_rate_limit_storage[key]), "requests_limit": limit, "window_seconds": window}
+            # Add current request
+            _rate_limit_storage[key].append(current_time)
+
+            return True, {"requests_made": len(_rate_limit_storage[key]), "requests_limit": limit, "window_seconds": window}
 
     def generate_security_headers(self) -> Dict[str, str]:
         """
@@ -305,41 +340,46 @@ class SecurityValidator:
         return ''.join(char for char in text if ord(char) >= 32 or char in '\t\n\r')
 
     def _validate_file_magic_number(self, content: bytes, filename: str) -> bool:
-        """Validate file magic number matches extension"""
+        """Validate that file content matches its extension."""
         if len(content) < 4:
             return True  # Too small to validate
 
         ext = Path(filename).suffix.lower()
-        magic = content[:4]
 
-        # Common file type magic numbers
-        magic_numbers = {
-            '.pdf': [b'%PDF'],
-            '.jpg': [b'\xff\xd8\xff'],
-            '.jpeg': [b'\xff\xd8\xff'],
-            '.png': [b'\x89PNG'],
-            '.gif': [b'GIF8'],
-            '.wav': [b'RIFF'],
-            '.mp3': [b'ID3', b'\xff\xfb'],
-            '.mp4': [b'ftyp'],
-            '.zip': [b'PK\x03\x04'],
-            '.docx': [b'PK\x03\x04'],  # Office docs are ZIP-based
-            '.xlsx': [b'PK\x03\x04'],
-        }
-
-        if ext in magic_numbers:
-            expected_magic = magic_numbers[ext]
-            return any(magic.startswith(expected) for expected in expected_magic)
+        # Container formats put the signature at offset 4 (ISO base media).
+        if ext in {'.mp4', '.m4a', '.mov'}:
+            return len(content) >= 8 and content[4:8] == b'ftyp'
+        if ext in {'.ogg', '.opus'}:
+            return content[:4] == b'OggS'
+        if ext == '.wav':
+            return content[:4] == b'RIFF' and (len(content) < 12 or content[8:12] == b'WAVE')
+        if ext == '.flac':
+            return content[:4] == b'fLaC'
+        if ext == '.mp3':
+            return content[:3] == b'ID3' or (content[0] == 0xFF and (content[1] & 0xE0) == 0xE0)
+        if ext == '.aac':
+            return content[0] == 0xFF and (content[1] & 0xF6) == 0xF0
+        if ext == '.pdf':
+            return content[:4] == b'%PDF'
+        if ext in {'.jpg', '.jpeg'}:
+            return content[:3] == b'\xff\xd8\xff'
+        if ext == '.png':
+            return content[:4] == b'\x89PNG'
+        if ext == '.gif':
+            return content[:4] == b'GIF8'
+        if ext in {'.zip', '.docx', '.xlsx'}:
+            return content[:4] == b'PK\x03\x04'
 
         return True  # Unknown extension, allow
 
-    def _scan_file_content(self, content: bytes) -> bool:
-        """Scan file content for malicious patterns"""
+    def _scan_file_content(self, content: bytes, filename: str = "") -> bool:
+        """Scan text-like file content for malicious patterns."""
         try:
-            # Convert to string for pattern matching (ignore decode errors)
-            text_content = content.decode('utf-8', errors='ignore')
+            # Compressed/binary media cannot execute as a document and
+            # naturally contains byte sequences that look like scripts.
+            if Path(filename).suffix.lower() in BINARY_MEDIA_EXTENSIONS:
+                return False
 
-            # Check for script tags and dangerous patterns
             dangerous_patterns = [
                 b'<script',
                 b'javascript:',
@@ -352,14 +392,10 @@ class SecurityValidator:
             ]
 
             content_lower = content.lower()
-            for pattern in dangerous_patterns:
-                if pattern in content_lower:
-                    return True
-
-            return False
+            return any(pattern in content_lower for pattern in dangerous_patterns)
 
         except Exception:
-            # If we can't scan, err on the side of caution
+            # If we can't scan, err on the side of caution.
             return False
 
     def _log_security_event(self, event_type: str, details: Dict[str, Any]) -> None:
