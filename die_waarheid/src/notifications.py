@@ -9,13 +9,14 @@ Payloads carry ids and statuses only — never message content.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
 import smtplib
-import urllib.request
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -33,19 +34,33 @@ def notify_webhook(event: str, payload: Dict[str, Any], *, url: Optional[str] = 
     target = url or _webhook_url()
     if not target:
         return False
+    parsed = urlparse(target)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        logger.warning("Webhook notification rejected invalid URL scheme (%s): %s", event, parsed.scheme or "<missing>")
+        return False
     body = json.dumps({"event": event, **payload}, default=str).encode("utf-8")
-    request = urllib.request.Request(
-        target,
-        data=body,
-        headers={"Content-Type": "application/json", "User-Agent": "DieWaarheid-Notifier/1.0"},
-        method="POST",
-    )
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+    conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+    conn: Optional[http.client.HTTPConnection] = None
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return 200 <= response.status < 300
+        conn = conn_cls(parsed.hostname, port=parsed.port, timeout=timeout)
+        conn.request(
+            "POST",
+            path,
+            body=body,
+            headers={"Content-Type": "application/json", "User-Agent": "DieWaarheid-Notifier/1.0"},
+        )
+        response = conn.getresponse()
+        response.read()
+        return 200 <= response.status < 300
     except Exception as exc:
         logger.warning("Webhook notification failed (%s): %s", event, exc)
         return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def notify_email(subject: str, body: str, *, recipients: Optional[List[str]] = None) -> bool:
