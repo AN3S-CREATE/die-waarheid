@@ -320,24 +320,28 @@ class TimeoutHandler:
         import signal
         import threading
 
-        # SIGALRM only exists on POSIX and can only be armed from the main thread.
-        if hasattr(signal, "SIGALRM") and threading.current_thread() is threading.main_thread():
+        # SIGALRM/ITIMER_REAL only exist on POSIX and can only be armed from the main thread.
+        if (
+            hasattr(signal, "SIGALRM")
+            and hasattr(signal, "setitimer")
+            and threading.current_thread() is threading.main_thread()
+        ):
+            previous_handler = signal.getsignal(signal.SIGALRM)
 
             def timeout_handler(signum, frame):
                 raise TimeoutError(f"Operation exceeded {timeout_seconds}s timeout")
 
             signal.signal(signal.SIGALRM, timeout_handler)
-            signal.alarm(int(timeout_seconds) + 1)
+            signal.setitimer(signal.ITIMER_REAL, max(timeout_seconds, 0.001))
 
             try:
-                result = func(*args, **kwargs)
-                signal.alarm(0)  # Cancel alarm
-                return result
+                return func(*args, **kwargs)
             except TimeoutError:
                 logger.error(f"Operation timed out after {timeout_seconds}s")
                 raise
             finally:
-                signal.alarm(0)
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, previous_handler)
 
         # Portable fallback: the worker thread cannot be killed, but the caller
         # stops waiting once the timeout expires.

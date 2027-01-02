@@ -8,8 +8,7 @@ from email.message import EmailMessage
 from pathlib import Path
 
 import pytest
-
-from src.cases import CaseError, CaseManager, STAGES
+from src.cases import STAGES, CaseError, CaseManager
 from src.jobs import JobCancelled, JobManager
 from src.reviewer import ReviewStore, collect_findings, rank_findings
 from src.triage import ImportTriager, detect_language, pick_whisper_model
