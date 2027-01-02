@@ -65,23 +65,26 @@ def extract_email_file(eml_path: Path, output_dir: Path) -> List[Dict[str, Any]]
     return extract_email_attachments(Path(eml_path).read_bytes(), output_dir)
 
 
-def list_sftp_files(
+def _connect_sftp(
     host: str,
     username: str,
-    remote_dir: str,
     *,
     password: Optional[str] = None,
     key_path: Optional[str] = None,
+    known_hosts_path: Optional[str] = None,
     port: int = 22,
-) -> List[Dict[str, Any]]:
-    """List supported files on an SFTP server. Requires ``paramiko``."""
+):
+    """Create an authenticated Paramiko SSH/SFTP client with strict host-key verification."""
     try:
         import paramiko  # type: ignore
     except ImportError as exc:
         raise IntakeError("paramiko is not installed; install it to use SFTP intake") from exc
 
     client = paramiko.SSHClient()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client.load_system_host_keys()
+    if known_hosts_path:
+        client.load_host_keys(known_hosts_path)
+    client.set_missing_host_key_policy(paramiko.RejectPolicy())
     try:
         client.connect(
             hostname=host,
@@ -91,6 +94,32 @@ def list_sftp_files(
             key_filename=key_path or None,
             timeout=15,
         )
+    except Exception:
+        client.close()
+        raise
+    return client
+
+
+def list_sftp_files(
+    host: str,
+    username: str,
+    remote_dir: str,
+    *,
+    password: Optional[str] = None,
+    key_path: Optional[str] = None,
+    known_hosts_path: Optional[str] = None,
+    port: int = 22,
+) -> List[Dict[str, Any]]:
+    """List supported files on an SFTP server. Requires ``paramiko``."""
+    client = _connect_sftp(
+        host,
+        username,
+        password=password,
+        key_path=key_path,
+        known_hosts_path=known_hosts_path,
+        port=port,
+    )
+    try:
         sftp = client.open_sftp()
         try:
             entries = []
@@ -114,28 +143,22 @@ def download_sftp_files(
     *,
     password: Optional[str] = None,
     key_path: Optional[str] = None,
+    known_hosts_path: Optional[str] = None,
     port: int = 22,
 ) -> List[Dict[str, Any]]:
     """Download named files from SFTP into ``output_dir``. Requires ``paramiko``."""
-    try:
-        import paramiko  # type: ignore
-    except ImportError as exc:
-        raise IntakeError("paramiko is not installed; install it to use SFTP intake") from exc
-
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    client = paramiko.SSHClient()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client = _connect_sftp(
+        host,
+        username,
+        password=password,
+        key_path=key_path,
+        known_hosts_path=known_hosts_path,
+        port=port,
+    )
     saved: List[Dict[str, Any]] = []
     try:
-        client.connect(
-            hostname=host,
-            port=port,
-            username=username,
-            password=password or None,
-            key_filename=key_path or None,
-            timeout=15,
-        )
         sftp = client.open_sftp()
         try:
             for name in names:
